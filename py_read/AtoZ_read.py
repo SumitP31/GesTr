@@ -5,20 +5,37 @@ import queue
 import time
 
 # ---------------- CONFIG ----------------
-n = 8                       # number of values per Arduino
+n = 8
 BAUD = 9600
 PORT1 = "COM11"
 PORT2 = "COM3"
 
 recording = False
 stop_program = False
-current_letter_index = 0
-letters = [chr(ord('A') + i) for i in range(26)]
+current_label_index = 0
+
+# 🔹 NEW: unified label list
+LABELS = (
+    [chr(ord('A') + i) for i in range(26)] +
+    [
+        "SPACE",
+        "Hi",
+        "Bye",
+        "Thank you",
+        "Sign language",
+        "Good morning",
+        "We are",
+        "Bonjour",
+        "Sayonara",
+        "Konichiwa"
+    ]
+)
 
 q1 = queue.Queue()
 q2 = queue.Queue()
 
-all_data = {letter: [] for letter in letters}
+# 🔹 UPDATED: use LABELS instead of letters
+all_data = {label: [] for label in LABELS}
 
 
 # ---------------- SERIAL READER ----------------
@@ -37,11 +54,9 @@ def read_arduino(port, q):
 
         parts = line.split()
 
-        # STRICT validation for n = 13
         if len(parts) != n:
             continue
 
-        # Ensure numeric data
         try:
             [float(x) for x in parts]
         except ValueError:
@@ -54,7 +69,7 @@ def read_arduino(port, q):
 
 # ---------------- COMBINER ----------------
 def combiner():
-    global recording, stop_program, current_letter_index
+    global recording, stop_program, current_label_index
 
     while not stop_program:
         if not recording:
@@ -67,13 +82,13 @@ def combiner():
         except queue.Empty:
             continue
 
-        letter = letters[current_letter_index]
+        label = LABELS[current_label_index]
         timestamp = datetime.now().isoformat()
 
-        row = [timestamp, letter] + v1 + v2
-        all_data[letter].append(row)
+        row = [timestamp, label] + v1 + v2
+        all_data[label].append(row)
 
-        print(f"[{letter}] A1={v1} | A2={v2}")
+        print(f"[{label}] A1={v1} | A2={v2}")
 
 
 # ---------------- THREADS ----------------
@@ -85,31 +100,32 @@ t1.start()
 t2.start()
 tc.start()
 
-print("\nPress ENTER → START recording letter A")
-print("Press ENTER → STOP and move to next letter")
-print("Will continue A → Z\n")
+print("\nPress ENTER → START recording label")
+print("Press ENTER → STOP and move to next label")
+print(f"Total labels: {len(LABELS)}\n")
+
 
 # ---------------- CONTROL LOOP ----------------
 try:
-    while current_letter_index < 26:
+    while current_label_index < len(LABELS):
         input()
         recording = not recording
 
         if recording:
-            print(f"\n▶ STARTED recording {letters[current_letter_index]}")
+            print(f"\n▶ STARTED recording {LABELS[current_label_index]}")
         else:
-            print(f"\n■ STOPPED recording {letters[current_letter_index]}")
+            print(f"\n■ STOPPED recording {LABELS[current_label_index]}")
 
-            # flush queues to avoid mixing letters
+            # flush queues to avoid mixing labels
             with q1.mutex:
                 q1.queue.clear()
             with q2.mutex:
                 q2.queue.clear()
 
-            current_letter_index += 1
+            current_label_index += 1
 
-            if current_letter_index < 26:
-                print(f"Next ENTER will start letter {letters[current_letter_index]}")
+            if current_label_index < len(LABELS):
+                print(f"Next ENTER will start label {LABELS[current_label_index]}")
 
 except KeyboardInterrupt:
     print("\nStopping…")
@@ -124,14 +140,14 @@ filename = f"en_2x12_{tstamp}.csv"
 
 with open(filename, "w") as f:
     header = (
-        "timestamp,letter,"
+        "timestamp,label,"
         + ",".join([f"A1_v{i}" for i in range(1, n + 1)]) + ","
         + ",".join([f"A2_v{i}" for i in range(1, n + 1)]) + "\n"
     )
     f.write(header)
 
-    for letter in letters:
-        for row in all_data[letter]:
+    for label in LABELS:
+        for row in all_data[label]:
             f.write(",".join(row) + "\n")
 
 print(f"\n📁 Saved CSV with {n} values per Arduino → {filename}")

@@ -1,46 +1,60 @@
 # sum_module.py
 from arduino_reader import start_readers, read_combined
 import threading
-import time
-# import tensorflow as tf
-# from tensorflow import keras
 import numpy as np
 import joblib
-from sklearn.ensemble import RandomForestClassifier
 import warnings
+from collections import deque, Counter
+
 warnings.filterwarnings("ignore")
 
-n=8  # number of values per Arduino
-model = joblib.load("random_forest_model_8.joblib")
+# ================= CONFIG =================
+n = 8                           # values per Arduino
+MODEL_PATH = "random_forest_model_8 (3).joblib"
 
-# Use it
-# prediction = model.predict([[1.2, 3.4, 5.6]])
+VOTE_WINDOW = 10                # number of recent predictions
+MAJORITY_THRESHOLD = 6          # ≥6 out of 10 required
+# ==========================================
 
+model = joblib.load(MODEL_PATH)
 
+total = None                    # exported character
 
-total = None  # exported
-# model = tf.keras.models.load_model('my_model.keras')
-
-# # Show the model architecture
-# new_model.summary()
-
+_votes = deque(maxlen=VOTE_WINDOW)
+_last_emitted = None
 
 
 def _process():
-    global total
+    global total, _last_emitted
+
     for values in read_combined():
-        # print(values[0])
         x = np.array(values, dtype=np.float32)
-        x_ = x.reshape(1, n*2)   # add batch dimension
-        y = model.predict(x_)
-        # print("Predicted letter index:", y[0])
-        # print(np.argmax(model.predict(x_), axis=1))
-        total = chr(ord('A') + y[0])  # to string
-        # print("Predicted letter:", total)
+        x_ = x.reshape(1, n * 2)
+
+        pred = int(model.predict(x_)[0])
+        _votes.append(pred)
+
+        # Wait until window fills
+        if len(_votes) < VOTE_WINDOW:
+            continue
+
+        # Majority vote
+        most_common, count = Counter(_votes).most_common(1)[0]
+
+        if count < MAJORITY_THRESHOLD:
+            continue
+
+        # Avoid repeated emission
+        if most_common == _last_emitted:
+            continue
+
+        # Convert to character
+        if 0 <= most_common < 26:
+            total = chr(ord('A') + most_common)
+            _last_emitted = most_common
+
 
 def start():
-    # time.sleep(1)  # wait for serial connections
     start_readers()
-    t = threading.Thread(target=_process)
-    t.daemon = True
+    t = threading.Thread(target=_process, daemon=True)
     t.start()

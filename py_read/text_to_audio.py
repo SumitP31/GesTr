@@ -2,14 +2,17 @@ from gtts import gTTS
 import pygame
 import io
 import time
-import sum_reader as sum_reader #import the module with 'total'
-
-# Start the module that generates total
+import sum_reader_word as sum_reader
+# import sum_reader as sum_reader
+# Start prediction module
 sum_reader.start()
 
 pygame.mixer.init()
 
 def speak(text):
+    if not text or not text.strip():
+        return
+
     tts = gTTS(text, lang="fr")
     mp3_data = io.BytesIO()
     tts.write_to_fp(mp3_data)
@@ -19,15 +22,19 @@ def speak(text):
     pygame.mixer.music.play()
 
     while pygame.mixer.music.get_busy():
-        pass
+        time.sleep(0.01)
 
 
-print("Speaking totals...\n")
+print("Listening for words...\n")
+
+last_spoken = None
 
 while True:
-    if sum_reader.total is not None:
-        word = str(sum_reader.total)      # <-- total goes here
+    word = sum_reader.total
+
+    if word is not None and word != last_spoken:
         print("Speaking:", word)
         speak(word)
-    
-    time.sleep(1)   # speak every 1 second
+        last_spoken = word
+
+    time.sleep(0.05)
